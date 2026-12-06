@@ -297,3 +297,14 @@ export interface Collection {
 export interface CollectionsStorageData {
   collections: Collection[];
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MCP (agent connection) Types
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Sent by the MCP settings page to restart the connection to the native helper.
+// quiet keeps the current error visible while the page polls for setup.
+export interface McpReconnectMessage {
+  type: 'MCP_RECONNECT';
+  quiet?: boolean;
+}
