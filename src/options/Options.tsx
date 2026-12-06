@@ -12,6 +12,7 @@ import {
   Menu,
   Zap,
   HardDrive,
+  Bot,
 } from 'lucide-react';
 import type {
   FillRule,
@@ -58,6 +59,7 @@ import ArchivedRulesSidebar from './components/ArchivedRulesSidebar';
 import CollectionSidebar from './components/CollectionSidebar';
 import FabConfig from './components/FabConfig';
 import ImageStorageConfig from './components/ImageStorageConfig';
+import McpSettings from './components/McpSettings';
 
 function OptionsContent() {
   const navigate = useNavigate();
@@ -376,6 +378,10 @@ function OptionsContent() {
             <HardDrive className="w-4 h-4" />
             Image Storage
           </Button>
+          <Button variant="secondary" onClick={() => navigate('mcp')}>
+            <Bot className="w-4 h-4" />
+            MCP
+          </Button>
           <Button variant="secondary" onClick={handleExport}>
             <Upload className="w-4 h-4" />
             Export
@@ -505,6 +511,10 @@ function OptionsContent() {
         <Route
           path="action-button"
           element={<FabConfig onBack={() => navigate('')} />}
+        />
+        <Route
+          path="mcp"
+          element={<McpSettings onBack={() => navigate('')} />}
         />
         <Route path="create" element={createView} />
         <Route path="collection/:collectionId/create" element={createView} />

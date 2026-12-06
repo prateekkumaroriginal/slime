@@ -13,6 +13,7 @@ Slime is a Chrome Extension (Manifest V3) for auto-filling forms with custom rul
 - **Icons**: lucide-react
 - **Drag & Drop**: @dnd-kit
 - **Validation**: Zod v4
+- **Testing**: Vitest
 
 ## Project Structure
 ```
@@ -103,6 +104,7 @@ src/
 ```bash
 pnpm build    # Build for production (outputs to dist/)
 pnpm lint     # Run ESLint
+pnpm test     # Run Vitest tests (*.test.ts in src/ and mcp-host/)
 ```
 
 After changes, run `pnpm build` and reload the extension in Chrome.

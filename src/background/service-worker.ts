@@ -13,6 +13,7 @@ import {
   getRules,
   getImage
 } from '@/storage/rules';
+import { startMcpBridge } from './mcp';
 import type {
   CloseCurrentTabMessage,
   DefaultRuleMapping,
@@ -459,6 +460,9 @@ async function handleGetImage(imageId: string, sendResponse: (response: unknown)
     sendResponse({ image: null, error: String(error) });
   }
 }
+
+// Serve MCP tools to local agents through the native helper, when enabled in settings
+startMcpBridge();
 
 // Log that service worker is loaded
 console.log('[Slime] Service worker loaded');

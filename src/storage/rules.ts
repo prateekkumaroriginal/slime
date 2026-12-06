@@ -23,6 +23,7 @@ import {
   DEFAULT_IMAGE_SETTINGS,
   COLLECTIONS_STORAGE_KEY,
   DEFAULT_COLLECTION_ID,
+  STORAGE_LOCK_NAME,
 } from '@/shared/config';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -49,7 +50,29 @@ const FieldMappingSchema = z.object({
   postActions: z.array(PostActionSchema, { message: 'postActions must be an array' }).optional(),
 });
 
-const FillRuleSchema = z.object({
+const RepeatGroupFieldSchema = z.object({
+  id: z.string({ message: 'Repeat group field id must be a string' }),
+  label: z.string({ message: 'Repeat group field label must be a string' }),
+  selector: z.string({ message: 'Repeat group field selector must be a string' }),
+  matchType: z.enum(['id', 'name', 'querySelector'], { message: 'matchType must be "id", "name", or "querySelector"' }),
+});
+
+const RowDataSchema = z.object({
+  id: z.string({ message: 'Row id must be a string' }),
+  values: z.record(z.string(), z.string({ message: 'Row values must be strings' }), { message: 'Row values must be an object' }),
+});
+
+// Repeat groups aren't part of the import format; rule editors validate them with this schema
+export const RepeatGroupSchema = z.object({
+  id: z.string({ message: 'Repeat group id must be a string' }),
+  name: z.string({ message: 'Repeat group name must be a string' }),
+  rowSelector: z.string({ message: 'rowSelector must be a string' }),
+  fields: z.array(RepeatGroupFieldSchema, { message: 'Repeat group fields must be an array' }),
+  rows: z.array(RowDataSchema, { message: 'Repeat group rows must be an array' }),
+  postActions: z.array(PostActionSchema, { message: 'postActions must be an array' }).optional(),
+});
+
+export const FillRuleSchema = z.object({
   name: z.string({ message: 'Rule name must be a string' }),
   urlPattern: z.string({ message: 'urlPattern must be a string' }),
   fields: z.array(FieldMappingSchema, { message: 'fields must be an array' }),
@@ -69,6 +92,59 @@ const ImportSchema = z.object({
   rules: z.array(FillRuleSchema, { message: 'rules must be an array' }),
   exportedAt: z.number().optional(),
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Storage Lock
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Serializes every read-change-write of Slime's storage across the options page,
+// popup, and service worker (including agent changes made over MCP), so one save
+// can't overwrite another. Web Locks aren't reentrant: code running under the lock
+// must not call another function that takes it.
+export async function withStorageLock<T>(run: () => Promise<T>): Promise<T> {
+  return await navigator.locks.request(STORAGE_LOCK_NAME, run) as T;
+}
+
+// Rules, collections, and default mappings read together under the storage lock
+export interface StorageSnapshot {
+  rules: FillRule[];
+  collections: Collection[];
+  defaultMappings: DefaultRuleMapping[];
+}
+
+// Reads rules, collections, and default mappings under the storage lock and lets
+// `change` edit them in place. The keys it changed are saved in one write.
+// Nothing is saved if `change` throws.
+export function updateStorage<T>(change: (data: StorageSnapshot) => T | Promise<T>): Promise<T> {
+  return withStorageLock(async () => {
+    const data: StorageSnapshot = {
+      rules: await getRules(),
+      collections: await getCollections(),
+      defaultMappings: await getDefaultRuleMappings(),
+    };
+    const before = {
+      rules: JSON.stringify(data.rules),
+      collections: JSON.stringify(data.collections),
+      defaultMappings: JSON.stringify(data.defaultMappings),
+    };
+    const result = await change(data);
+
+    const updates: Record<string, unknown> = {};
+    if (JSON.stringify(data.rules) !== before.rules) {
+      updates[STORAGE_KEY] = { rules: data.rules } satisfies StorageData;
+    }
+    if (JSON.stringify(data.collections) !== before.collections) {
+      updates[COLLECTIONS_STORAGE_KEY] = { collections: data.collections } satisfies CollectionsStorageData;
+    }
+    if (JSON.stringify(data.defaultMappings) !== before.defaultMappings) {
+      updates[DEFAULT_RULES_KEY] = { mappings: data.defaultMappings } satisfies DefaultRulesData;
+    }
+    if (Object.keys(updates).length > 0) {
+      await chrome.storage.local.set(updates);
+    }
+    return result;
+  });
+}
 
 // Get all rules from storage
 export async function getRules(): Promise<FillRule[]> {
@@ -91,64 +167,75 @@ export async function getRule(id: string): Promise<FillRule | undefined> {
 
 // Add a new rule
 export async function addRule(rule: FillRule): Promise<void> {
-  const rules = await getRules();
-  rules.push(rule);
-  await saveRules(rules);
+  await withStorageLock(async () => {
+    const rules = await getRules();
+    rules.push(rule);
+    await saveRules(rules);
+  });
 }
 
 // Update an existing rule
 export async function updateRule(updatedRule: FillRule): Promise<void> {
-  const rules = await getRules();
-  const index = rules.findIndex((r) => r.id === updatedRule.id);
-  if (index !== -1) {
-    const oldRule = rules[index];
-    const urlPatternChanged = oldRule.urlPattern !== updatedRule.urlPattern;
+  await withStorageLock(async () => {
+    const rules = await getRules();
+    const index = rules.findIndex((r) => r.id === updatedRule.id);
+    if (index !== -1) {
+      const oldRule = rules[index];
+      const urlPatternChanged = oldRule.urlPattern !== updatedRule.urlPattern;
 
-    // Update the rule
-    rules[index] = { ...updatedRule, updatedAt: Date.now() };
-    await saveRules(rules);
+      // Update the rule
+      rules[index] = { ...updatedRule, updatedAt: Date.now() };
+      await saveRules(rules);
 
-    // If urlPattern changed, update associated default mapping
-    if (urlPatternChanged) {
-      await syncDefaultMappingOnUrlPatternChange(updatedRule.id, updatedRule.urlPattern);
+      // If urlPattern changed, update associated default mapping
+      if (urlPatternChanged) {
+        const mappings = await getDefaultRuleMappings();
+        if (moveDefaultMapping(mappings, updatedRule.id, updatedRule.urlPattern)) {
+          await saveDefaultRuleMappings(mappings);
+        }
+      }
     }
-  }
+  });
 }
 
-// Sync default mapping when a rule's urlPattern changes
-async function syncDefaultMappingOnUrlPatternChange(ruleId: string, newPattern: string): Promise<void> {
-  const mappings = await getDefaultRuleMappings();
+// Keep a rule's default mapping on the rule's urlPattern after the pattern changes.
+// Edits `mappings` in place and returns whether anything changed.
+export function moveDefaultMapping(mappings: DefaultRuleMapping[], ruleId: string, newPattern: string): boolean {
   const mappingIndex = mappings.findIndex(m => m.ruleId === ruleId);
 
   if (mappingIndex === -1) {
     // No default mapping for this rule - nothing to update
-    return;
+    return false;
   }
 
   // Update the mapping's urlPattern to match the new rule pattern
   mappings[mappingIndex] = { ...mappings[mappingIndex], urlPattern: newPattern };
-  await saveDefaultRuleMappings(mappings);
+  return true;
 }
 
 // Toggle rule enabled state
 export async function toggleRule(id: string): Promise<void> {
-  const rules = await getRules();
-  const rule = rules.find((r) => r.id === id);
-  if (rule) {
-    rule.enabled = !rule.enabled;
-    rule.updatedAt = Date.now();
-    await saveRules(rules);
-  }
+  await withStorageLock(async () => {
+    const rules = await getRules();
+    const rule = rules.find((r) => r.id === id);
+    if (rule) {
+      rule.enabled = !rule.enabled;
+      rule.updatedAt = Date.now();
+      await saveRules(rules);
+    }
+  });
 }
 
 // Update increment counter for a rule
 export async function updateIncrement(id: string, newValue: number): Promise<void> {
-  const rules = await getRules();
-  const rule = rules.find((r) => r.id === id);
-  if (rule) {
-    rule.incrementCounter = newValue;
-    await saveRules(rules);
-  }
+  await withStorageLock(async () => {
+    const rules = await getRules();
+    const rule = rules.find((r) => r.id === id);
+    if (rule) {
+      rule.incrementCounter = newValue;
+      await saveRules(rules);
+    }
+  });
 }
 
 // Reset increment counter for a rule
@@ -205,53 +292,57 @@ export async function getArchivedRules(): Promise<FillRule[]> {
 
 // Archive a rule by ID
 export async function archiveRule(id: string): Promise<void> {
-  const rules = await getRules();
-  const rule = rules.find((r) => r.id === id);
-  if (rule) {
-    rule.isArchived = true;
-    rule.updatedAt = Date.now();
-    await saveRules(rules);
-  }
+  await withStorageLock(async () => {
+    const rules = await getRules();
+    const rule = rules.find((r) => r.id === id);
+    if (rule) {
+      rule.isArchived = true;
+      rule.updatedAt = Date.now();
+      await saveRules(rules);
+    }
+  });
 }
 
 // Restore an archived rule by ID
 export async function restoreRule(id: string): Promise<void> {
-  const rules = await getRules();
-  const rule = rules.find((r) => r.id === id);
-  if (rule) {
-    rule.isArchived = false;
-    rule.updatedAt = Date.now();
-    
-    // Validate collectionId - if collection was deleted, move to Default
-    if (rule.collectionId) {
-      const collections = await getCollections();
-      const collectionExists = collections.some(c => c.id === rule.collectionId);
-      if (!collectionExists) {
-        rule.collectionId = undefined;
-      }
+  await withStorageLock(async () => {
+    const rules = await getRules();
+    const rule = rules.find((r) => r.id === id);
+    if (rule) {
+      restoreRuleIn(rule, await getCollections());
+      await saveRules(rules);
     }
-    
-    await saveRules(rules);
+  });
+}
+
+// Mark a rule active again. If its collection was deleted, it moves to Default.
+export function restoreRuleIn(rule: FillRule, collections: Collection[]): void {
+  rule.isArchived = false;
+  rule.updatedAt = Date.now();
+
+  // Validate collectionId - if collection was deleted, move to Default
+  if (rule.collectionId) {
+    const collectionExists = collections.some(c => c.id === rule.collectionId);
+    if (!collectionExists) {
+      rule.collectionId = undefined;
+    }
   }
 }
 
 // Permanently delete a rule by ID (actually removes from storage)
 export async function permanentlyDeleteRule(id: string): Promise<void> {
-  const rules = await getRules();
-  const filtered = rules.filter((r) => r.id !== id);
-  await saveRules(filtered);
+  await withStorageLock(async () => {
+    const rules = await getRules();
+    const filtered = rules.filter((r) => r.id !== id);
+    await saveRules(filtered);
 
-  // Also remove any default mapping for this rule
-  await removeDefaultMappingForRule(id);
-}
-
-// Remove default mapping for a rule (by ruleId)
-async function removeDefaultMappingForRule(ruleId: string): Promise<void> {
-  const mappings = await getDefaultRuleMappings();
-  const filtered = mappings.filter(m => m.ruleId !== ruleId);
-  if (filtered.length !== mappings.length) {
-    await saveDefaultRuleMappings(filtered);
-  }
+    // Also remove any default mapping for this rule
+    const mappings = await getDefaultRuleMappings();
+    const remaining = mappings.filter(m => m.ruleId !== id);
+    if (remaining.length !== mappings.length) {
+      await saveDefaultRuleMappings(remaining);
+    }
+  });
 }
 
 // Generate a unique ID
@@ -330,7 +421,6 @@ export async function importRulesFromJson(jsonString: string): Promise<number> {
   }
 
   // Generate new IDs and timestamps
-  const existingRules = await getRules();
   const now = Date.now();
 
   const newRules: FillRule[] = validatedRules.map((rule) => ({
@@ -345,7 +435,10 @@ export async function importRulesFromJson(jsonString: string): Promise<number> {
     updatedAt: now,
   }));
 
-  await saveRules([...existingRules, ...newRules]);
+  await withStorageLock(async () => {
+    const existingRules = await getRules();
+    await saveRules([...existingRules, ...newRules]);
+  });
   return newRules.length;
 }
 
@@ -378,13 +471,15 @@ export async function saveFABSettings(settings: FABSettings): Promise<void> {
 
 // Reset FAB position to default
 export async function resetFABPosition(): Promise<FABSettings> {
-  const settings = await getFABSettings();
-  const updated: FABSettings = {
-    ...settings,
-    position: { ...DEFAULT_FAB_SETTINGS.position },
-  };
-  await saveFABSettings(updated);
-  return updated;
+  return withStorageLock(async () => {
+    const settings = await getFABSettings();
+    const updated: FABSettings = {
+      ...settings,
+      position: { ...DEFAULT_FAB_SETTINGS.position },
+    };
+    await saveFABSettings(updated);
+    return updated;
+  });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -487,22 +582,26 @@ export async function getDefaultRuleForUrl(url: string): Promise<{ rule: FillRul
 
 // Set a rule as default for a URL pattern (replaces any existing default for that pattern)
 export async function setDefaultRuleForUrl(urlPattern: string, ruleId: string): Promise<void> {
-  const mappings = await getDefaultRuleMappings();
+  await withStorageLock(async () => {
+    const mappings = await getDefaultRuleMappings();
 
-  // Remove any existing mapping for this pattern
-  const filtered = mappings.filter((m) => m.urlPattern !== urlPattern);
+    // Remove any existing mapping for this pattern
+    const filtered = mappings.filter((m) => m.urlPattern !== urlPattern);
 
-  // Add new mapping
-  filtered.push({ urlPattern, ruleId });
+    // Add new mapping
+    filtered.push({ urlPattern, ruleId });
 
-  await saveDefaultRuleMappings(filtered);
+    await saveDefaultRuleMappings(filtered);
+  });
 }
 
 // Remove default rule for a URL pattern
 export async function removeDefaultRuleForUrl(urlPattern: string): Promise<void> {
-  const mappings = await getDefaultRuleMappings();
-  const filtered = mappings.filter((m) => m.urlPattern !== urlPattern);
-  await saveDefaultRuleMappings(filtered);
+  await withStorageLock(async () => {
+    const mappings = await getDefaultRuleMappings();
+    const filtered = mappings.filter((m) => m.urlPattern !== urlPattern);
+    await saveDefaultRuleMappings(filtered);
+  });
 }
 
 // Check if a rule is set as default for any pattern
@@ -562,25 +661,27 @@ export async function saveImage(file: File): Promise<string> {
     createdAt: Date.now(),
   };
 
-  const images = await getAllImages();
-  images.push(newImage);
-  await saveAllImages(images);
+  await saveImageDirect(newImage);
 
   return newImage.id;
 }
 
 // Save image directly from StoredImage object (used by service worker)
 export async function saveImageDirect(image: StoredImage): Promise<void> {
-  const images = await getAllImages();
-  images.push(image);
-  await saveAllImages(images);
+  await withStorageLock(async () => {
+    const images = await getAllImages();
+    images.push(image);
+    await saveAllImages(images);
+  });
 }
 
 // Delete an image by ID
 export async function deleteImage(id: string): Promise<void> {
-  const images = await getAllImages();
-  const filtered = images.filter((img) => img.id !== id);
-  await saveAllImages(filtered);
+  await withStorageLock(async () => {
+    const images = await getAllImages();
+    const filtered = images.filter((img) => img.id !== id);
+    await saveAllImages(filtered);
+  });
 }
 
 // Convert File to base64 data URL
@@ -656,39 +757,48 @@ async function saveCollections(collections: Collection[]): Promise<void> {
   await chrome.storage.local.set({ [COLLECTIONS_STORAGE_KEY]: data });
 }
 
-// Create a new collection
-export async function addCollection(name: string): Promise<Collection> {
+// Check a new collection name against the existing collections.
+// Returns the trimmed name. `excludeId` skips the collection being renamed.
+export function validateCollectionName(collections: Collection[], name: string, excludeId?: string): string {
   // Validate name is not "Default" (case-insensitive)
   if (name.toLowerCase().trim() === 'default') {
     throw new Error('Collection name cannot be "Default"');
   }
-  
+
   // Validate name is not empty
   const trimmedName = name.trim();
   if (!trimmedName) {
     throw new Error('Collection name cannot be empty');
   }
-  
-  const collections = await getCollections();
-  
+
   // Check for duplicate names (case-insensitive)
-  const nameExists = collections.some(c => c.name.toLowerCase() === trimmedName.toLowerCase());
+  const nameExists = collections.some(c => c.id !== excludeId && c.name.toLowerCase() === trimmedName.toLowerCase());
   if (nameExists) {
     throw new Error(`A collection with the name "${trimmedName}" already exists`);
   }
-  
-  const now = Date.now();
-  const newCollection: Collection = {
-    id: generateId(),
-    name: trimmedName,
-    createdAt: now,
-    updatedAt: now,
-  };
-  
-  collections.push(newCollection);
-  await saveCollections(collections);
-  
-  return newCollection;
+
+  return trimmedName;
+}
+
+// Create a new collection
+export async function addCollection(name: string): Promise<Collection> {
+  return withStorageLock(async () => {
+    const collections = await getCollections();
+    const trimmedName = validateCollectionName(collections, name);
+
+    const now = Date.now();
+    const newCollection: Collection = {
+      id: generateId(),
+      name: trimmedName,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    collections.push(newCollection);
+    await saveCollections(collections);
+
+    return newCollection;
+  });
 }
 
 // Update/rename a collection
@@ -697,38 +807,24 @@ export async function updateCollection(id: string, name: string): Promise<void> 
   if (id === DEFAULT_COLLECTION_ID) {
     throw new Error('Cannot rename "Default" collection');
   }
-  
-  // Validate name is not "Default" (case-insensitive)
-  if (name.toLowerCase().trim() === 'default') {
-    throw new Error('Collection name cannot be "Default"');
-  }
-  
-  // Validate name is not empty
-  const trimmedName = name.trim();
-  if (!trimmedName) {
-    throw new Error('Collection name cannot be empty');
-  }
-  
-  const collections = await getCollections();
-  const index = collections.findIndex(c => c.id === id);
-  
-  if (index === -1) {
-    throw new Error('Collection not found');
-  }
-  
-  // Check for duplicate names (case-insensitive, excluding current collection)
-  const nameExists = collections.some(c => c.id !== id && c.name.toLowerCase() === trimmedName.toLowerCase());
-  if (nameExists) {
-    throw new Error(`A collection with the name "${trimmedName}" already exists`);
-  }
-  
-  collections[index] = {
-    ...collections[index],
-    name: trimmedName,
-    updatedAt: Date.now(),
-  };
-  
-  await saveCollections(collections);
+
+  await withStorageLock(async () => {
+    const collections = await getCollections();
+    const trimmedName = validateCollectionName(collections, name, id);
+    const index = collections.findIndex(c => c.id === id);
+
+    if (index === -1) {
+      throw new Error('Collection not found');
+    }
+
+    collections[index] = {
+      ...collections[index],
+      name: trimmedName,
+      updatedAt: Date.now(),
+    };
+
+    await saveCollections(collections);
+  });
 }
 
 // Delete a collection
@@ -737,26 +833,28 @@ export async function deleteCollection(id: string): Promise<void> {
   if (id === DEFAULT_COLLECTION_ID) {
     throw new Error('Cannot delete "Default" collection');
   }
-  
-  const collections = await getCollections();
-  const index = collections.findIndex(c => c.id === id);
-  
-  if (index === -1) {
-    throw new Error('Collection not found');
-  }
-  
-  // Delete all non-archived rules in this collection
-  const rules = await getRules();
-  const rulesToDelete = rules.filter(r => r.collectionId === id && !r.isArchived);
-  const ruleIdsToDelete = new Set(rulesToDelete.map(r => r.id));
-  
-  // Remove rules from storage
-  const remainingRules = rules.filter(r => !ruleIdsToDelete.has(r.id));
-  await saveRules(remainingRules);
-  
-  // Remove collection
-  collections.splice(index, 1);
-  await saveCollections(collections);
+
+  await withStorageLock(async () => {
+    const collections = await getCollections();
+    const index = collections.findIndex(c => c.id === id);
+
+    if (index === -1) {
+      throw new Error('Collection not found');
+    }
+
+    // Delete all non-archived rules in this collection
+    const rules = await getRules();
+    const rulesToDelete = rules.filter(r => r.collectionId === id && !r.isArchived);
+    const ruleIdsToDelete = new Set(rulesToDelete.map(r => r.id));
+
+    // Remove rules from storage
+    const remainingRules = rules.filter(r => !ruleIdsToDelete.has(r.id));
+    await saveRules(remainingRules);
+
+    // Remove collection
+    collections.splice(index, 1);
+    await saveCollections(collections);
+  });
 }
 
 // Get rules for a specific collection
@@ -782,57 +880,61 @@ export { DEFAULT_COLLECTION_ID };
 
 // Move a rule to a different collection
 export async function moveRuleToCollection(ruleId: string, collectionId: string | null): Promise<void> {
-  const rules = await getRules();
-  const rule = rules.find(r => r.id === ruleId);
-  
-  if (!rule) {
-    throw new Error('Rule not found');
-  }
-  
-  // Validate collection exists (if not null and not DEFAULT_COLLECTION_ID)
-  if (collectionId !== null && collectionId !== DEFAULT_COLLECTION_ID) {
-    const collections = await getCollections();
-    const collectionExists = collections.some(c => c.id === collectionId);
-    if (!collectionExists) {
-      throw new Error('Collection not found');
+  await withStorageLock(async () => {
+    const rules = await getRules();
+    const rule = rules.find(r => r.id === ruleId);
+
+    if (!rule) {
+      throw new Error('Rule not found');
     }
-  }
-  
-  // Set collectionId (null = Default, undefined = Default)
-  rule.collectionId = collectionId === DEFAULT_COLLECTION_ID ? undefined : collectionId || undefined;
-  rule.updatedAt = Date.now();
-  
-  await saveRules(rules);
+
+    // Validate collection exists (if not null and not DEFAULT_COLLECTION_ID)
+    if (collectionId !== null && collectionId !== DEFAULT_COLLECTION_ID) {
+      const collections = await getCollections();
+      const collectionExists = collections.some(c => c.id === collectionId);
+      if (!collectionExists) {
+        throw new Error('Collection not found');
+      }
+    }
+
+    // Set collectionId (null = Default, undefined = Default)
+    rule.collectionId = collectionId === DEFAULT_COLLECTION_ID ? undefined : collectionId || undefined;
+    rule.updatedAt = Date.now();
+
+    await saveRules(rules);
+  });
 }
 
 // Reorder rules by saving them in the order specified by ruleIds
 // Only reorders rules that are in the provided ruleIds array
 export async function reorderRules(ruleIds: string[]): Promise<void> {
-  const rules = await getRules();
-  
-  // Create a map for quick lookup
-  const ruleMap = new Map(rules.map(r => [r.id, r]));
-  
-  // Build the new order: first the reordered rules, then any rules not in ruleIds
-  const reorderedRules: FillRule[] = [];
-  const ruleIdsSet = new Set(ruleIds);
-  
-  // Add rules in the new order
-  for (const id of ruleIds) {
-    const rule = ruleMap.get(id);
-    if (rule) {
-      reorderedRules.push(rule);
+  await withStorageLock(async () => {
+    const rules = await getRules();
+
+    // Create a map for quick lookup
+    const ruleMap = new Map(rules.map(r => [r.id, r]));
+
+    // Build the new order: first the reordered rules, then any rules not in ruleIds
+    const reorderedRules: FillRule[] = [];
+    const ruleIdsSet = new Set(ruleIds);
+
+    // Add rules in the new order
+    for (const id of ruleIds) {
+      const rule = ruleMap.get(id);
+      if (rule) {
+        reorderedRules.push(rule);
+      }
     }
-  }
-  
-  // Add any remaining rules that weren't in the reorder list (e.g., archived rules)
-  for (const rule of rules) {
-    if (!ruleIdsSet.has(rule.id)) {
-      reorderedRules.push(rule);
+
+    // Add any remaining rules that weren't in the reorder list (e.g., archived rules)
+    for (const rule of rules) {
+      if (!ruleIdsSet.has(rule.id)) {
+        reorderedRules.push(rule);
+      }
     }
-  }
-  
-  await saveRules(reorderedRules);
+
+    await saveRules(reorderedRules);
+  });
 }
 
 // Export a collection to JSON

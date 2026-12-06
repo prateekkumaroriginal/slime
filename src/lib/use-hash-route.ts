@@ -5,7 +5,8 @@ export type Route =
   | { view: 'create'; collectionId?: string | null }
   | { view: 'edit'; ruleId: string; collectionId?: string | null }
   | { view: 'action-button' }
-  | { view: 'image-storage' };
+  | { view: 'image-storage' }
+  | { view: 'mcp' };
 
 export function parsePath(path: string): Route {
   const cleanPath = path.replace(/^#/, '');
@@ -24,6 +25,10 @@ export function parsePath(path: string): Route {
 
   if (cleanPath === 'image-storage') {
     return { view: 'image-storage' };
+  }
+
+  if (cleanPath === 'mcp') {
+    return { view: 'mcp' };
   }
 
   // Edit without collection context: edit/:ruleId
@@ -73,6 +78,8 @@ export function routeToPath(route: Route): string {
       return 'action-button';
     case 'image-storage':
       return 'image-storage';
+    case 'mcp':
+      return 'mcp';
   }
 }
 
