@@ -23,6 +23,7 @@ import {
   SIDEBAR_PREFERENCE_KEY,
   DEFAULT_COLLECTION_ID,
 } from '@/shared/config';
+import type { RuleVersionChange } from '@/storage/rules';
 import {
   getActiveRules,
   getArchivedRules,
@@ -219,20 +220,16 @@ function OptionsContent() {
     const isCreating = route.view === 'create';
     if (isCreating) {
       // Assign current collection to new rule (if not "All Rules" view)
-      // The collection can have been deleted since this page opened
-      const collection = collections.find((c) => c.id === selectedCollectionId);
-      rule.collectionId = collection?.id; // undefined = Default collection
-      await addRule(rule);
+      await addRule({ ...rule, collectionId: selectedCollectionId ?? undefined });
     } else {
       // An agent or another tab can have changed the rule while it was open here
-      const saved = await getRule(rule.id);
-      if (!saved) {
-        if (!confirm('This rule was deleted while you were editing it. Save it again?')) return;
-        await addRule(rule);
-      } else {
-        const isOutdated = saved.updatedAt !== editedVersionRef.current;
-        if (isOutdated && !confirm('This rule changed while you were editing it. Replace those changes with yours?')) return;
-        await updateRule(rule);
+      let result = await updateRule(rule, editedVersionRef.current);
+      while (!result.saved) {
+        const question = result.storedVersion === undefined
+          ? 'This rule was deleted while you were editing it. Save it again?'
+          : 'This rule changed while you were editing it. Replace those changes with yours?';
+        if (!confirm(question)) return;
+        result = await updateRule(rule, result.storedVersion);
       }
     }
     await loadRules();
@@ -253,15 +250,20 @@ function OptionsContent() {
     }
   }
 
+  // Archiving or restoring the rule open in the editor keeps the draft current, unless it was already outdated
+  function trackEditedVersion(id: string, change: RuleVersionChange | undefined) {
+    if (change && id === editingRule?.id && change.from === editedVersionRef.current) {
+      editedVersionRef.current = change.to;
+    }
+  }
+
   async function handleArchive(id: string) {
-    await archiveRule(id);
-    if (id === editingRule?.id) editedVersionRef.current = (await getRule(id))?.updatedAt;
+    trackEditedVersion(id, await archiveRule(id));
     await loadRules();
   }
 
   async function handleRestore(id: string) {
-    await restoreRule(id);
-    if (id === editingRule?.id) editedVersionRef.current = (await getRule(id))?.updatedAt;
+    trackEditedVersion(id, await restoreRule(id));
     await loadRules();
   }
 

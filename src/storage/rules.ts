@@ -144,31 +144,44 @@ export async function getRule(id: string): Promise<FillRule | undefined> {
   return rules.find((r) => r.id === id);
 }
 
+// The ID if that collection still exists, otherwise undefined (Default collection)
+async function resolveCollectionId(collectionId: string | undefined): Promise<string | undefined> {
+  const collections = await getCollections();
+  return collections.find((c) => c.id === collectionId)?.id;
+}
+
 // Add a new rule
 export const addRule = locked(async (rule: FillRule): Promise<void> => {
   const rules = await getRules();
-  rules.push(rule);
+  rules.push({ ...rule, collectionId: await resolveCollectionId(rule.collectionId) });
   await saveRules(rules);
 });
 
-// Update an existing rule
-export const updateRule = locked(async (updatedRule: FillRule): Promise<void> => {
-  const rules = await getRules();
-  const index = rules.findIndex((r) => r.id === updatedRule.id);
-  if (index !== -1) {
-    const oldRule = rules[index];
-    const urlPatternChanged = oldRule.urlPattern !== updatedRule.urlPattern;
+// Save an edited rule, but only if the stored rule still has the updatedAt that the caller
+// last saw (undefined = deleted, which adds the rule again). Otherwise nothing is saved, and
+// storedVersion is the updatedAt to pass once the user has agreed to replace that version.
+export const updateRule = locked(
+  async (
+    updatedRule: FillRule,
+    expectedVersion: number | undefined
+  ): Promise<{ saved: boolean; storedVersion: number | undefined }> => {
+    const rules = await getRules();
+    const index = rules.findIndex((r) => r.id === updatedRule.id);
+    const oldRule = index === -1 ? undefined : rules[index];
+    const storedVersion = oldRule?.updatedAt;
+    if (storedVersion !== expectedVersion) return { saved: false, storedVersion };
 
-    // Update the rule
-    rules[index] = { ...updatedRule, updatedAt: Date.now() };
+    const collectionId = await resolveCollectionId(updatedRule.collectionId);
+    rules.splice(oldRule ? index : rules.length, 1, { ...updatedRule, collectionId, updatedAt: Date.now() });
     await saveRules(rules);
 
     // If urlPattern changed, update associated default mapping
-    if (urlPatternChanged) {
+    if (oldRule && oldRule.urlPattern !== updatedRule.urlPattern) {
       await syncDefaultMappingOnUrlPatternChange(updatedRule.id, updatedRule.urlPattern);
     }
+    return { saved: true, storedVersion };
   }
-});
+);
 
 // Sync default mapping when a rule's urlPattern changes
 async function syncDefaultMappingOnUrlPatternChange(ruleId: string, newPattern: string): Promise<void> {
@@ -258,35 +271,36 @@ export async function getArchivedRules(): Promise<FillRule[]> {
   return rules.filter((rule) => rule.isArchived === true);
 }
 
+// updatedAt of a rule before and after a change
+export interface RuleVersionChange {
+  from: number;
+  to: number;
+}
+
 // Archive a rule by ID
-export const archiveRule = locked(async (id: string): Promise<void> => {
+export const archiveRule = locked(async (id: string): Promise<RuleVersionChange | undefined> => {
   const rules = await getRules();
   const rule = rules.find((r) => r.id === id);
   if (rule) {
+    const from = rule.updatedAt;
     rule.isArchived = true;
     rule.updatedAt = Date.now();
     await saveRules(rules);
+    return { from, to: rule.updatedAt };
   }
 });
 
 // Restore an archived rule by ID
-export const restoreRule = locked(async (id: string): Promise<void> => {
+export const restoreRule = locked(async (id: string): Promise<RuleVersionChange | undefined> => {
   const rules = await getRules();
   const rule = rules.find((r) => r.id === id);
   if (rule) {
+    const from = rule.updatedAt;
     rule.isArchived = false;
     rule.updatedAt = Date.now();
-    
-    // Validate collectionId - if collection was deleted, move to Default
-    if (rule.collectionId) {
-      const collections = await getCollections();
-      const collectionExists = collections.some(c => c.id === rule.collectionId);
-      if (!collectionExists) {
-        rule.collectionId = undefined;
-      }
-    }
-    
+    rule.collectionId = await resolveCollectionId(rule.collectionId);
     await saveRules(rules);
+    return { from, to: rule.updatedAt };
   }
 });
 
