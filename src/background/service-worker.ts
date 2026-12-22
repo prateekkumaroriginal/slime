@@ -18,8 +18,10 @@ import type {
   DefaultRuleMapping,
   FABSettings,
   FillRule,
+  McpReconnectMessage,
   UpdateIncrementMessage,
 } from '@/shared/types';
+import { startMcpBridge } from './mcp';
 
 // Message types
 interface FillFormRequest {
@@ -87,11 +89,14 @@ type ServiceWorkerMessage =
   | GetRulesForUrlRequest
   | GetAllDefaultMappingsRequest
   | OpenOptionsRequest
-  | GetImageRequest;
+  | GetImageRequest
+  | McpReconnectMessage;
 
 const CLOSE_TAB_ALARM_PREFIX = 'slime-close-tab:';
 const MAX_CLOSE_DELAY_MS = 2_147_483_647;
 const scheduledTabCloseTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+const reconnectMcp = startMcpBridge();
 
 // Handle messages from popup and content scripts
 chrome.runtime.onMessage.addListener((message: ServiceWorkerMessage, sender, sendResponse) => {
@@ -161,6 +166,10 @@ chrome.runtime.onMessage.addListener((message: ServiceWorkerMessage, sender, sen
 
     case 'GET_IMAGE':
       handleGetImage(message.imageId, sendResponse);
+      return true;
+
+    case 'MCP_RECONNECT':
+      void reconnectMcp(message.quiet).then(() => sendResponse({ success: true }));
       return true;
 
     default:

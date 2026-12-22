@@ -19,6 +19,7 @@ A Chrome extension that fills form/input fields with custom rules and dynamic va
 - **URL patterns** — Rules can be scoped to specific sites or apply globally (supports glob and regex patterns)
 - **Rule management** — Archive, restore, import/export, duplicate, and reorder rules via drag-and-drop
 - **Field management** — Duplicate and reorder field mappings via drag-and-drop
+- **AI agents (MCP)** — Let Claude Code, Codex, Cursor, or another MCP client create and manage rules
 
 ## Installation
 
@@ -204,6 +205,29 @@ A draggable button that appears on web pages for quick form filling.
 - **Keyboard shortcut** — Default: `Ctrl+Q` (configurable)
 - **Set default rules** — Assign a default rule per URL pattern for one-click filling
 
+## Connect an AI Agent (MCP)
+
+Let an AI agent, such as Claude Code, Codex, or Cursor, create and edit rules for you through the Model Context Protocol. Any MCP client that supports Streamable HTTP servers works.
+
+1. On the options page, click **Agents** and turn on **MCP Server**.
+2. Click **Copy Prompt and Download Setup File** and paste the prompt into your agent. It runs the setup file and adds Slime to its own configuration. Keep the Agents page open until it finishes.
+
+To set it up yourself instead:
+
+1. Click **Download Setup File** and run it in a terminal. It needs [Node.js](https://nodejs.org) 20 or newer.
+   ```bash
+   node ~/Downloads/slime-mcp-setup.mjs
+   ```
+   On Windows, run `node "$HOME\Downloads\slime-mcp-setup.mjs"` in PowerShell.
+2. Wait for the status to change to **Running at** `http://127.0.0.1:47822/mcp`.
+3. Choose your agent and use the configuration shown. It includes the access token.
+
+The setup file registers a small helper with the Chrome, Chromium, Edge, Brave, and Vivaldi profiles it finds, because Chrome only starts programs registered with it. For a browser started with `--user-data-dir`, add `--browser-dir <that folder>`. Download and run the file again after updating Slime. To remove the helper, run it with `--uninstall` and the same `--browser-dir` options.
+
+Agents can list, read, create, update, archive, and delete rules, manage collections, and set default rules. They can see the names of stored images but not add images. They don't run rules; you still do that from the popup or the action button. Deleting a collection that contains rules is refused until the agent repeats the call with the IDs of the rules you agreed to delete.
+
+**Agents can read every value in your rules, including passwords.** The server runs only while Chrome is open and MCP is on. It listens only on `127.0.0.1`, requires the access token, and rejects requests from web pages. **Regenerate Token** disconnects agents that use the old token.
+
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
@@ -224,6 +248,9 @@ pnpm build
 
 # Lint code
 pnpm lint
+
+# Run tests (Node.js 24 or newer)
+pnpm test
 ```
 
 After making changes, run `pnpm build` and reload the extension in Chrome (`chrome://extensions/` → click the refresh icon on Slime).

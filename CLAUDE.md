@@ -27,6 +27,8 @@ src/
 ├── lib/             # Utility functions
 ├── shared/          # Shared types and config
 └── storage/         # Chrome storage abstraction layer
+mcp-host/            # MCP helper that Chrome starts in Node, and its installer
+tests/               # Node test runner tests
 ```
 
 ## Coding Conventions
@@ -62,13 +64,19 @@ src/
 ### State Management
 - Use React hooks (useState, useEffect, useRef)
 - Async operations use async/await pattern
-- Chrome storage operations go through `src/storage/rules.ts`
+- Chrome storage operations go through `src/storage/` (`rules.ts`, `mcp.ts`)
+- Functions that change stored rules, collections, or default mappings must be wrapped in `locked()` in `src/storage/rules.ts`; locked functions must not call each other
 
 ### Chrome Extension Patterns
 - Message types are defined in `src/shared/types.ts`
 - Use discriminated unions with `type` field for messages
 - Service worker handles cross-context communication
 - Content scripts communicate via `chrome.runtime.sendMessage`
+
+### MCP Server
+- Agent tools live in `src/lib/mcp-tools.ts`; update them when rule features change
+- `src/shared/mcp-protocol.ts` is bundled into both the extension and `mcp-host/`, so keep it free of browser APIs, Node APIs, and `@/` imports
+- Bump `MCP_BRIDGE_PROTOCOL` when messages between the extension and helper change incompatibly
 
 ### Naming Conventions
 - **Files**: kebab-case for utilities, PascalCase for React components
@@ -103,6 +111,7 @@ src/
 ```bash
 pnpm build    # Build for production (outputs to dist/)
 pnpm lint     # Run ESLint
+pnpm test     # Run tests (Node 24 or newer)
 ```
 
 After changes, run `pnpm build` and reload the extension in Chrome.

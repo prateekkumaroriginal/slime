@@ -5,6 +5,7 @@ import {
   useCallback,
 } from 'react';
 import {
+  Bot,
   Plus,
   FileText,
   Download,
@@ -45,6 +46,7 @@ import {
   getRulesForCollection, getRule,
   reorderRules,
   moveRuleToCollection,
+  subscribeToRuleStorage,
 } from '@/storage/rules';
 import { Routes, Route, useRoute, useNavigate } from '@/lib/hash-router';
 import {
@@ -58,6 +60,7 @@ import ArchivedRulesSidebar from './components/ArchivedRulesSidebar';
 import CollectionSidebar from './components/CollectionSidebar';
 import FabConfig from './components/FabConfig';
 import ImageStorageConfig from './components/ImageStorageConfig';
+import AgentConfig from './components/AgentConfig';
 
 function OptionsContent() {
   const navigate = useNavigate();
@@ -73,6 +76,8 @@ function OptionsContent() {
   const [isArchivedSidebarOpen, setIsArchivedSidebarOpen] = useState(false);
   const [defaultMappings, setDefaultMappings] = useState<DefaultRuleMapping[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // updatedAt of the saved rule that the open editor started from
+  const editedVersionRef = useRef<number | undefined>(undefined);
 
   // Derive selectedCollectionId from route (available on list, create, edit views)
   const selectedCollectionId = 'collectionId' in route ? (route.collectionId ?? null) : null;
@@ -82,6 +87,13 @@ function OptionsContent() {
     loadCollections();
     loadDefaultMappings();
     loadSidebarPreference();
+
+    // Rules can also change outside this page, such as through an MCP agent
+    return subscribeToRuleStorage(() => {
+      loadRules();
+      loadCollections();
+      loadDefaultMappings();
+    });
   }, []);
 
   async function loadSidebarPreference() {
@@ -145,6 +157,7 @@ function OptionsContent() {
     try {
       const rule = await getRule(ruleId);
       if (rule) {
+        editedVersionRef.current = rule.updatedAt;
         setEditingRule({ ...rule });
       } else {
         // Rule not found, redirect to list
@@ -206,14 +219,21 @@ function OptionsContent() {
     const isCreating = route.view === 'create';
     if (isCreating) {
       // Assign current collection to new rule (if not "All Rules" view)
-      if (selectedCollectionId !== null && selectedCollectionId !== DEFAULT_COLLECTION_ID) {
-        rule.collectionId = selectedCollectionId;
-      } else {
-        rule.collectionId = undefined; // Default collection
-      }
+      // The collection can have been deleted since this page opened
+      const collection = collections.find((c) => c.id === selectedCollectionId);
+      rule.collectionId = collection?.id; // undefined = Default collection
       await addRule(rule);
     } else {
-      await updateRule(rule);
+      // An agent or another tab can have changed the rule while it was open here
+      const saved = await getRule(rule.id);
+      if (!saved) {
+        if (!confirm('This rule was deleted while you were editing it. Save it again?')) return;
+        await addRule(rule);
+      } else {
+        const isOutdated = saved.updatedAt !== editedVersionRef.current;
+        if (isOutdated && !confirm('This rule changed while you were editing it. Replace those changes with yours?')) return;
+        await updateRule(rule);
+      }
     }
     await loadRules();
     // Navigate back to the collection we came from
@@ -235,11 +255,13 @@ function OptionsContent() {
 
   async function handleArchive(id: string) {
     await archiveRule(id);
+    if (id === editingRule?.id) editedVersionRef.current = (await getRule(id))?.updatedAt;
     await loadRules();
   }
 
   async function handleRestore(id: string) {
     await restoreRule(id);
+    if (id === editingRule?.id) editedVersionRef.current = (await getRule(id))?.updatedAt;
     await loadRules();
   }
 
@@ -376,6 +398,10 @@ function OptionsContent() {
             <HardDrive className="w-4 h-4" />
             Image Storage
           </Button>
+          <Button variant="secondary" onClick={() => navigate('agents')}>
+            <Bot className="w-4 h-4" />
+            Agents
+          </Button>
           <Button variant="secondary" onClick={handleExport}>
             <Upload className="w-4 h-4" />
             Export
@@ -505,6 +531,10 @@ function OptionsContent() {
         <Route
           path="action-button"
           element={<FabConfig onBack={() => navigate('')} />}
+        />
+        <Route
+          path="agents"
+          element={<AgentConfig onBack={() => navigate('')} />}
         />
         <Route path="create" element={createView} />
         <Route path="collection/:collectionId/create" element={createView} />

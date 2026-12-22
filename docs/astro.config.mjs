@@ -31,6 +31,7 @@ export default defineConfig({
             { label: 'Post-Actions', link: '/post-actions/' },
             { label: 'Floating Action Button', link: '/floating-action-button/' },
             { label: 'Collections', link: '/collections/' },
+            { label: 'AI Agents', link: '/agents/' },
           ],
         },
         {

@@ -25,6 +25,12 @@ export const COLLECTIONS_STORAGE_KEY = 'slimeCollections';
 // Chrome storage key for sidebar preference
 export const SIDEBAR_PREFERENCE_KEY = 'slimeSidebarOpen';
 
+// Chrome storage key for MCP server settings
+export const MCP_SETTINGS_KEY = 'slimeMcpSettings';
+
+// Chrome session storage key for the MCP server's current status
+export const MCP_STATUS_KEY = 'slimeMcpStatus';
+
 // Special reserved ID for "Default" collection
 export const DEFAULT_COLLECTION_ID = '__default__';
 

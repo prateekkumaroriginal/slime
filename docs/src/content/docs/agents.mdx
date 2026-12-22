@@ -1,0 +1,35 @@
+---
+title: AI Agents
+description: Let Claude Code, Codex, Cursor, or another MCP client manage your fill rules.
+---
+
+Slime includes a local MCP server. An AI agent connected to it can read a form's source and write a rule for it, without importing files.
+
+## Connect an Agent
+
+Open the options page, click **Agents**, and turn on **MCP Server**. Click **Copy Prompt and Download Setup File**, then paste the prompt into your agent. Keep the page open until the agent finishes.
+
+To set it up yourself, follow the two steps lower on the same page. The setup file needs Node.js 20 or newer.
+
+Run the setup file again after updating Slime.
+
+## What Agents Can Do
+
+- List, read, create, update, archive, and delete rules.
+- Create, rename, and delete collections.
+- Choose the default rule for a URL pattern.
+- Use images you have already stored.
+
+Agents don't run rules. Run them from the popup or the floating action button.
+
+Agent changes appear on the options page immediately. If an agent changes a rule that you have open in the editor, Slime asks before your save replaces those changes.
+
+## Access
+
+Agents can read every value in your rules, including passwords. The server listens only on your computer, requires an access token, and rejects requests from web pages. Click **Regenerate Token** to disconnect agents that use the old token.
+
+## Fix Connection Problems
+
+- **Slime could not start the helper:** download the setup file and run it. If your browser uses a custom profile folder, add `--browser-dir` followed by that folder.
+- **The port is already in use:** choose another port, then update your agent's configuration. This happens when two browser profiles run the server.
+- **The agent gets a 401 error:** copy the configuration again. The token has changed.

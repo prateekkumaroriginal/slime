@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'path';
 import { copyFileSync, mkdirSync, existsSync } from 'fs';
 import { build } from 'vite';
+import type { Plugin } from 'vite';
 
 // Plugin to copy manifest.json to dist
 function copyManifest() {
@@ -55,6 +56,40 @@ function buildContentScript() {
   };
 }
 
+// Plugin to build the MCP helper, which runs in Node outside the browser
+// The Agents page packs these files into the setup file it downloads
+function buildMcpHost(): Plugin {
+  return {
+    name: 'build-mcp-host',
+    apply: 'build',
+    async generateBundle() {
+      const entries = [
+        ['main.ts', 'mcp/host.mjs'],
+        ['install.ts', 'mcp/install.mjs'],
+      ];
+      for (const [entry, fileName] of entries) {
+        const result = await build({
+          configFile: false,
+          publicDir: false,
+          logLevel: 'error',
+          build: {
+            write: false,
+            target: 'node20',
+            ssr: resolve(__dirname, 'mcp-host', entry),
+            rollupOptions: { output: { format: 'es' } },
+          },
+        });
+        const outputs = Array.isArray(result) ? result : [result];
+        const chunk = outputs
+          .flatMap((output) => ('output' in output ? output.output : []))
+          .find((file) => file.type === 'chunk');
+        if (!chunk) throw new Error(`MCP helper bundle ${entry} was not generated.`);
+        this.emitFile({ type: 'asset', fileName, source: chunk.code });
+      }
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     react({
@@ -65,6 +100,7 @@ export default defineConfig({
     tailwindcss(),
     copyManifest(),
     buildContentScript(),
+    buildMcpHost(),
   ],
   build: {
     outDir: 'dist',

@@ -14,10 +14,15 @@ Slime can store:
 - Template counters and generated value settings.
 - Stored images for file inputs.
 - Floating action button preferences.
+- MCP server settings, including its access token.
 
 ## Local Extension Storage
 
 Chrome manages the extension storage area. Slime reads from it when rendering the popup and options page, and when content scripts fill matching forms.
+
+## AI Agents
+
+The MCP server is off until you turn it on. While it is on, a connected agent can read every value in your rules, including passwords, and may send them to its AI provider. The server accepts connections only from your computer and requires an access token. See [AI Agents](/agents/).
 
 ## Export Carefully
 
