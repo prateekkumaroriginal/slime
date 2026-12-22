@@ -185,7 +185,8 @@ function OptionsContent() {
 
   async function handleSetDefault(rule: FillRule) {
     if (confirm(`Set "${rule.name}" as default for URL pattern: ${rule.urlPattern}?`)) {
-      await setDefaultRuleForUrl(rule.urlPattern, rule.id);
+      const isSet = await setDefaultRuleForUrl(rule.urlPattern, rule.id);
+      if (!isSet) alert('This rule was changed or deleted in the meantime. The default was not changed.');
       await loadDefaultMappings();
     }
   }

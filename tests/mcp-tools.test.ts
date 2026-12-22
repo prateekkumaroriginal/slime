@@ -217,6 +217,8 @@ test('deleting a collection needs the IDs of the rules it would delete', async (
   assert.deepEqual(await getDefaultRuleMappings(), []);
 
   // The archived rule outlives its collection and returns to Default.
+  const listed = await call('list_rules', { collection: 'Default', includeArchived: true });
+  assert.deepEqual(listed.data.rules.map((rule) => rule.id), [archived.id]);
   const restored = await call('update_rule', { id: archived.id, archived: false });
   assert.equal(restored.data.rule.collection, 'Default');
   assert.equal((await getRules())[0].collectionId, undefined);

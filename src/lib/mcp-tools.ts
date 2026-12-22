@@ -472,7 +472,9 @@ async function listRules(input: z.infer<typeof ListRulesInput>) {
   const rules = storage.rules.filter(
     (rule) =>
       (includeArchived || !rule.isArchived) &&
-      (isAnyCollection || (rule.collectionId || undefined) === collectionId) &&
+      // An archived rule whose collection was deleted counts as Default
+      (isAnyCollection ||
+        storage.collections.find((item) => item.id === rule.collectionId)?.id === collectionId) &&
       (url === undefined || matchesUrl(rule.urlPattern, url))
   );
   return {

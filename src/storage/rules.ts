@@ -554,8 +554,10 @@ export async function getDefaultRuleForUrl(url: string): Promise<{ rule: FillRul
   return { rule: matches[0].rule, mapping: matches[0].mapping };
 }
 
-// Set a rule as default for a URL pattern (replaces any existing default for that pattern)
-export const setDefaultRuleForUrl = locked(async (urlPattern: string, ruleId: string): Promise<void> => {
+// Set a rule as default for a URL pattern (replaces any existing default for that pattern).
+// Returns false and saves nothing if the rule no longer exists with that pattern.
+export const setDefaultRuleForUrl = locked(async (urlPattern: string, ruleId: string): Promise<boolean> => {
+  if ((await getRule(ruleId))?.urlPattern !== urlPattern) return false;
   const mappings = await getDefaultRuleMappings();
 
   // Remove any existing mapping for this pattern
@@ -565,6 +567,7 @@ export const setDefaultRuleForUrl = locked(async (urlPattern: string, ruleId: st
   filtered.push({ urlPattern, ruleId });
 
   await saveDefaultRuleMappings(filtered);
+  return true;
 });
 
 // Remove default rule for a URL pattern
@@ -800,8 +803,8 @@ export const updateCollection = locked(async (id: string, name: string): Promise
   await saveCollections(collections);
 });
 
-// Delete a collection
-export const deleteCollection = locked(async (id: string): Promise<void> => {
+// Delete a collection and its rules, unless it holds rules that the user didn't confirm deleting
+export const deleteCollection = locked(async (id: string, confirmedRuleIds: string[]): Promise<void> => {
   // Prevent deleting "Default" collection
   if (id === DEFAULT_COLLECTION_ID) {
     throw new Error('Cannot delete "Default" collection');
@@ -817,6 +820,9 @@ export const deleteCollection = locked(async (id: string): Promise<void> => {
   // Delete all non-archived rules in this collection
   const rules = await getRules();
   const rulesToDelete = rules.filter(r => r.collectionId === id && !r.isArchived);
+  if (rulesToDelete.some(r => !confirmedRuleIds.includes(r.id))) {
+    throw new Error('Rules were added to this collection in the meantime. Nothing was deleted. Try again.');
+  }
   const ruleIdsToDelete = new Set(rulesToDelete.map(r => r.id));
   
   // Remove rules from storage
