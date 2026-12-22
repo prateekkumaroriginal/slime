@@ -60,7 +60,8 @@ export default function CollectionSidebar({
   }
 
   async function handleDeleteCollection(collection: Collection) {
-    const ruleCount = getCollectionRuleCount(collection.id);
+    const ruleIds = rules.filter(r => r.collectionId === collection.id).map(r => r.id);
+    const ruleCount = ruleIds.length;
     const message = ruleCount > 0
       ? `Delete "${collection.name}"? This will also delete ${ruleCount} rule(s).`
       : `Delete "${collection.name}"?`;
@@ -68,7 +69,7 @@ export default function CollectionSidebar({
     if (confirm(message)) {
       setDeletingCollectionId(collection.id);
       try {
-        await deleteCollection(collection.id);
+        await deleteCollection(collection.id, ruleIds);
         setDeletingCollectionId(null);
         onCollectionsChange();
         onRulesChange();

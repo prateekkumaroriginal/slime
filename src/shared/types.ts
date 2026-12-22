@@ -297,3 +297,26 @@ export interface Collection {
 export interface CollectionsStorageData {
   collections: Collection[];
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MCP Server Types
+// ─────────────────────────────────────────────────────────────────────────────
+
+// MCP server settings stored in chrome.storage.local
+export interface McpSettings {
+  enabled: boolean;
+  port: number;
+  token: string; // Bearer token agents must send
+}
+
+// MCP server status stored in chrome.storage.session
+export type McpStatus =
+  | { state: 'off' }
+  | { state: 'starting' }
+  | { state: 'running'; url: string }
+  | { state: 'error'; message: string; setupNeeded?: boolean };
+
+export interface McpReconnectMessage {
+  type: 'MCP_RECONNECT';
+  quiet?: boolean; // Keep the current status visible while trying again
+}
