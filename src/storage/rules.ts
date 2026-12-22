@@ -554,10 +554,8 @@ export async function getDefaultRuleForUrl(url: string): Promise<{ rule: FillRul
   return { rule: matches[0].rule, mapping: matches[0].mapping };
 }
 
-// Set a rule as default for a URL pattern (replaces any existing default for that pattern).
-// Returns false and saves nothing if the rule no longer exists with that pattern.
-export const setDefaultRuleForUrl = locked(async (urlPattern: string, ruleId: string): Promise<boolean> => {
-  if ((await getRule(ruleId))?.urlPattern !== urlPattern) return false;
+// Set a rule as default for a URL pattern (replaces any existing default for that pattern)
+export const setDefaultRuleForUrl = locked(async (urlPattern: string, ruleId: string): Promise<void> => {
   const mappings = await getDefaultRuleMappings();
 
   // Remove any existing mapping for this pattern
@@ -567,7 +565,6 @@ export const setDefaultRuleForUrl = locked(async (urlPattern: string, ruleId: st
   filtered.push({ urlPattern, ruleId });
 
   await saveDefaultRuleMappings(filtered);
-  return true;
 });
 
 // Remove default rule for a URL pattern

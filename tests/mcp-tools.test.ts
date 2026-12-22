@@ -165,7 +165,14 @@ test('update_rule changes only what it is given', async () => {
   await call('update_rule', { id, urlPattern: '*', isDefault: true });
   await call('update_rule', { id, urlPattern: after.urlPattern });
   assert.deepEqual(await getDefaultRuleMappings(), [{ urlPattern: after.urlPattern, ruleId: id }]);
+
+  // The editor can leave two defaults on one pattern. An unrelated change must not pick between them.
+  const both = [id, other.id].map((ruleId) => ({ urlPattern: after.urlPattern, ruleId }));
+  await chrome.storage.local.set({ slimeDefaultRules: { mappings: both } });
+  await call('update_rule', { id: other.id, name: 'Renamed' });
+  assert.deepEqual(await getDefaultRuleMappings(), both);
   await call('update_rule', { id, isDefault: false });
+  await call('update_rule', { id: other.id, isDefault: false });
   assert.deepEqual(await getDefaultRuleMappings(), []);
   assert.match((await call('update_rule', { id: 'nope', enabled: true })).text, /No rule has ID nope/);
 });

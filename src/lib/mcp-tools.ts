@@ -434,9 +434,11 @@ function applySettings(
 function applyDefault(
   mappings: RuleStorage['defaultMappings'],
   rule: FillRule,
-  isDefault: boolean | undefined
+  isDefault: boolean | undefined,
+  previousPattern?: string
 ): RuleStorage['defaultMappings'] {
   const { id: ruleId, urlPattern } = rule;
+  if (isDefault === undefined && urlPattern === previousPattern) return mappings;
   const others = mappings.filter((mapping) => mapping.ruleId !== ruleId);
   // Unless told otherwise, a default rule stays the default when its URL pattern changes.
   if (!(isDefault ?? others.length < mappings.length)) return others;
@@ -513,7 +515,12 @@ async function updateRule({ id, ...settings }: z.infer<typeof UpdateRuleInput>) 
     return {
       ...storage,
       rules: storage.rules.map((item) => (item.id === rule.id ? rule : item)),
-      defaultMappings: applyDefault(storage.defaultMappings, rule, settings.isDefault),
+      defaultMappings: applyDefault(
+        storage.defaultMappings,
+        rule,
+        settings.isDefault,
+        current.urlPattern
+      ),
     };
   });
   return { rule: viewRule(findRule(saved.rules, id), saved) };
