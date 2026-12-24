@@ -2,8 +2,7 @@ import { useState, useEffect } from 'react';
 import { ArrowBigUp, ArrowLeft, ChevronUp, Option, RotateCcw, Trash2 } from 'lucide-react';
 import type { FABSettings, DefaultRuleMapping, KeyboardShortcut } from '@/shared/types';
 import { Button, Card, Switch, Select } from '@/components';
-
-const isMac = navigator.platform.startsWith('Mac');
+import { isMac } from '@/lib/platform';
 
 const modifierLabels: Record<KeyboardShortcut['modifier'], string> = {
   ctrl: isMac ? 'Control' : 'Ctrl',
@@ -11,12 +10,11 @@ const modifierLabels: Record<KeyboardShortcut['modifier'], string> = {
   alt: isMac ? 'Option' : 'Alt',
 };
 
-// Windows and Linux keyboards print names rather than symbols, so only Mac gets icons.
-// The titles name the icons in tooltips and for screen readers.
+// Windows and Linux keyboards print names rather than symbols, so only Mac gets icons
 const modifierOptions = [
-  { value: 'ctrl', label: isMac ? <ChevronUp className="w-4 h-5"><title>{modifierLabels.ctrl}</title></ChevronUp> : modifierLabels.ctrl },
-  { value: 'shift', label: isMac ? <ArrowBigUp className="w-4 h-5"><title>{modifierLabels.shift}</title></ArrowBigUp> : modifierLabels.shift },
-  { value: 'alt', label: isMac ? <Option className="w-4 h-5"><title>{modifierLabels.alt}</title></Option> : modifierLabels.alt },
+  { value: 'ctrl', label: modifierLabels.ctrl, icon: isMac && <ChevronUp className="w-4 h-4" /> },
+  { value: 'shift', label: modifierLabels.shift, icon: isMac && <ArrowBigUp className="w-4 h-4" /> },
+  { value: 'alt', label: modifierLabels.alt, icon: isMac && <Option className="w-4 h-4" /> },
 ];
 
 interface EnrichedMapping extends DefaultRuleMapping {
