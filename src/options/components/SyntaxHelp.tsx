@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { HelpCircle, X } from 'lucide-react';
 import { Button } from '@/components';
-import { isMac } from '@/lib/platform';
+import { isMac, isPrimaryModifierPressed } from '@/lib/platform';
 
 interface SyntaxHelpProps {
   isOpen: boolean;
@@ -12,8 +12,8 @@ interface SyntaxHelpProps {
 export default function SyntaxHelp({ isOpen, onToggle, canOpen = true }: SyntaxHelpProps) {
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      // Ctrl+I (or Command+I on Mac) to toggle help (only if can open)
-      if ((e.ctrlKey || (isMac && e.metaKey)) && e.key === 'i' && canOpen) {
+      // Ctrl+I (Command+I on Mac) to toggle help (only if can open)
+      if (isPrimaryModifierPressed(e) && e.key === 'i' && canOpen) {
         e.preventDefault();
         onToggle();
         return;
