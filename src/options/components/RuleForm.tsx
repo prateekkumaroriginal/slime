@@ -79,10 +79,10 @@ export default function RuleForm({ rule, onSave, onCancel, isNew, isHelpOpen, is
   const [formData, setFormData] = useState<FillRule>(rule);
   const formRef = useRef<HTMLFormElement>(null);
 
-  // Ctrl+Enter to submit, Escape to cancel
+  // Ctrl+Enter (or Command+Enter on Mac) to submit, Escape to cancel
   // Skip Escape handling if any sidebar is open (sidebars have priority)
   const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
-    if (e.ctrlKey && e.key === 'Enter') {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
       formRef.current?.requestSubmit();
     } else if (e.key === 'Escape' && !isArchivedSidebarOpen && !isHelpOpen) {
@@ -390,9 +390,9 @@ export default function RuleForm({ rule, onSave, onCancel, isNew, isHelpOpen, is
     }
   }
 
-  // Prevent Enter from submitting (only Ctrl+Enter should submit)
+  // Prevent Enter from submitting (only Ctrl+Enter or Command+Enter should submit)
   function handleFormKeyDown(e: React.KeyboardEvent) {
-    if (e.key === 'Enter' && !e.ctrlKey) {
+    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
     }
   }

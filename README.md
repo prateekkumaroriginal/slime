@@ -232,9 +232,9 @@ Agents can list, read, create, update, archive, and delete rules, manage collect
 
 | Shortcut | Action |
 |----------|--------|
-| `Ctrl+Enter` | Save rule |
+| `Ctrl+Enter` (`Command+Enter` on Mac) | Save rule |
 | `Escape` | Cancel / Close sidebar |
-| `Ctrl+I` | Toggle syntax help |
+| `Ctrl+I` (`Command+I` on Mac) | Toggle syntax help |
 | `Ctrl+Q` | Trigger FAB (fill with default rule) — configurable |
 
 ## Development

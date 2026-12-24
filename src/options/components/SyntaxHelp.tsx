@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { HelpCircle, X } from 'lucide-react';
 import { Button } from '@/components';
+import { isMac } from '@/lib/platform';
 
 interface SyntaxHelpProps {
   isOpen: boolean;
@@ -11,8 +12,8 @@ interface SyntaxHelpProps {
 export default function SyntaxHelp({ isOpen, onToggle, canOpen = true }: SyntaxHelpProps) {
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      // Ctrl+I to toggle help (only if can open)
-      if (e.ctrlKey && e.key === 'i' && canOpen) {
+      // Ctrl+I (or Command+I on Mac) to toggle help (only if can open)
+      if ((e.ctrlKey || (isMac && e.metaKey)) && e.key === 'i' && canOpen) {
         e.preventDefault();
         onToggle();
         return;
@@ -35,11 +36,11 @@ export default function SyntaxHelp({ isOpen, onToggle, canOpen = true }: SyntaxH
           variant="secondary"
           onClick={onToggle}
           className="fixed bottom-6 right-6 z-40 border-zinc-600 border"
-          title="Show Syntax Help (Ctrl+I)"
+          title={`Show Syntax Help (${isMac ? '⌘I' : 'Ctrl+I'})`}
         >
           <HelpCircle className="w-5 h-5 text-emerald-400" />
           <kbd className="px-1.5 py-0.5 bg-zinc-900 border border-zinc-600 rounded text-zinc-400 text-xs">
-            CTRL I
+            {isMac ? '⌘ I' : 'CTRL I'}
           </kbd>
         </Button>
       )}
@@ -169,7 +170,7 @@ export default function SyntaxHelp({ isOpen, onToggle, canOpen = true }: SyntaxH
           {/* Keyboard shortcuts */}
           <div className="mt-6 pt-6 border-t border-zinc-800">
             <p className="text-xs text-zinc-500 flex items-center gap-2">
-              <kbd className="px-1.5 py-0.5 bg-zinc-800 border border-zinc-700 rounded text-zinc-400 text-xs">Ctrl+I</kbd>
+              <kbd className="px-1.5 py-0.5 bg-zinc-800 border border-zinc-700 rounded text-zinc-400 text-xs">{isMac ? '⌘ I' : 'Ctrl+I'}</kbd>
               <span>Toggle help</span>
             </p>
             <p className="text-xs text-zinc-500 flex items-center gap-2 mt-2">
