@@ -5,6 +5,7 @@ import { ChevronDown, Check } from 'lucide-react';
 interface SelectOption {
   value: string;
   label: string;
+  icon?: ReactNode;
 }
 
 interface SelectProps {
@@ -68,7 +69,10 @@ export default function Select({ label, value, options, onChange, className = ''
               isOpen ? 'border-emerald-500 ring-2 ring-emerald-500' : 'border-zinc-600 hover:border-zinc-500'
             }`}
           >
-            <span>{selectedOption?.label || 'Select...'}</span>
+            <span className="flex items-center gap-2">
+              {selectedOption?.icon}
+              {selectedOption?.label || 'Select...'}
+            </span>
             <ChevronDown className={`w-4 h-4 text-zinc-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
           </button>
         )}
@@ -91,7 +95,10 @@ export default function Select({ label, value, options, onChange, className = ''
                   : 'text-zinc-100 hover:bg-zinc-700'
               }`}
             >
-              <span>{option.label}</span>
+              <span className="flex items-center gap-2">
+                {option.icon}
+                {option.label}
+              </span>
               {option.value === value && <Check className="w-4 h-4 shrink-0" />}
             </button>
           ))}

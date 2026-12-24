@@ -1,7 +1,22 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowBigUp, ArrowLeft, ChevronUp, Option, RotateCcw, Trash2 } from 'lucide-react';
 import type { FABSettings, DefaultRuleMapping, KeyboardShortcut } from '@/shared/types';
 import { Button, Card, Switch, Select } from '@/components';
+
+const isMac = navigator.platform.startsWith('Mac');
+
+const modifierLabels: Record<KeyboardShortcut['modifier'], string> = {
+  ctrl: isMac ? 'Control' : 'Ctrl',
+  shift: 'Shift',
+  alt: isMac ? 'Option' : 'Alt',
+};
+
+// Windows and Linux keyboards print names rather than symbols, so only Mac gets icons
+const modifierOptions = [
+  { value: 'ctrl', label: modifierLabels.ctrl, icon: isMac && <ChevronUp className="w-4 h-4" /> },
+  { value: 'shift', label: modifierLabels.shift, icon: isMac && <ArrowBigUp className="w-4 h-4" /> },
+  { value: 'alt', label: modifierLabels.alt, icon: isMac && <Option className="w-4 h-4" /> },
+];
 
 interface EnrichedMapping extends DefaultRuleMapping {
   ruleName: string;
@@ -101,9 +116,8 @@ export default function FabConfig({ onBack }: FabConfigProps) {
   }
 
   function formatShortcut(shortcut?: KeyboardShortcut): string {
-    if (!shortcut) return 'Ctrl+Q';
-    const mod = shortcut.modifier.charAt(0).toUpperCase() + shortcut.modifier.slice(1);
-    return `${mod}+${shortcut.key.toUpperCase()}`;
+    if (!shortcut) return `${modifierLabels.ctrl}+Q`;
+    return `${modifierLabels[shortcut.modifier]}+${shortcut.key.toUpperCase()}`;
   }
 
   async function handleRemoveDefaultRule(urlPattern: string) {
@@ -195,11 +209,7 @@ export default function FabConfig({ onBack }: FabConfigProps) {
               <Select
                 value={settings?.shortcut?.modifier ?? 'ctrl'}
                 onChange={(value) => handleShortcutChange(value as KeyboardShortcut['modifier'], settings?.shortcut?.key ?? 'q')}
-                options={[
-                  { value: 'ctrl', label: 'Ctrl' },
-                  { value: 'shift', label: 'Shift' },
-                  { value: 'alt', label: 'Alt' },
-                ]}
+                options={modifierOptions}
               />
               <span className="text-zinc-500">+</span>
               <Select
